@@ -1,0 +1,97 @@
+name: Build and deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+# Allow only one concurrent deploy; new pushes cancel a deploy in progress.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Boost headers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libboost-dev
+
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.74
+          actions-cache-folder: emsdk-cache
+
+      - name: Cache CGAL clone
+        id: cgal-cache
+        uses: actions/cache@v4
+        with:
+          path: CGAL
+          # Bump this key when you want to refresh the CGAL master snapshot.
+          key: cgal-master-2026-05
+
+      - name: Clone CGAL master
+        if: steps.cgal-cache.outputs.cache-hit != 'true'
+        run: git clone --depth 1 https://github.com/CGAL/cgal.git CGAL
+
+      - name: Cache CGAL header install
+        id: cgal-install-cache
+        uses: actions/cache@v4
+        with:
+          path: CGAL-install
+          # Tied to the CGAL clone key so a refreshed CGAL forces a re-install.
+          key: cgal-install-2026-05
+
+      - name: Install CGAL into single header tree
+        if: steps.cgal-install-cache.outputs.cache-hit != 'true'
+        run: |
+          cmake -S CGAL -B CGAL-build -DCMAKE_INSTALL_PREFIX="$PWD/CGAL-install" -DCMAKE_BUILD_TYPE=Release
+          cmake --install CGAL-build
+
+      - name: Symlink Boost
+        run: |
+          mkdir -p deps/include
+          ln -sfn /usr/include/boost deps/include/boost
+
+      - name: Build WASM
+        # setup-emsdk already puts emcc/em++ on PATH for subsequent steps, but
+        # build.sh sources EMSDK_ENV defensively — point it at the CI install.
+        run: |
+          export EMSDK_ENV="$EMSDK/emsdk_env.sh"
+          ./build.sh
+
+      - name: Stage deployment bundle
+        run: |
+          mkdir -p _site
+          cp index.html demo.js _site/
+          cp -r dist samples _site/
+          # Add a tiny landing-page metadata file so GitHub knows what to serve.
+          ls -la _site _site/dist _site/samples
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

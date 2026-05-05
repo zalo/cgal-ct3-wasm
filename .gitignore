@@ -1,0 +1,20 @@
+# CGAL source / build / install — fetched at build time, do not commit
+CGAL/
+CGAL-build/
+CGAL-install/
+
+# Boost / other vendored headers — symlinked from the system at build time
+deps/include/boost
+deps/include/*/
+
+# Build artifacts
+*.o
+*.obj.tmp
+.cache/
+.ccache/
+node_modules/
+*.log
+
+# Editor scratch
+.DS_Store
+*.swp

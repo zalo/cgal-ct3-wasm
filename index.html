@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CGAL Constrained_triangulation_3 WASM Demo</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0e0f12;
+      --panel: #16181d;
+      --panel-2: #1c1f25;
+      --border: #2a2e36;
+      --fg: #e6e8ee;
+      --muted: #8b95a5;
+      --accent: #4cc2ff;
+      --accent-2: #ff8a4c;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--fg);
+                 font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    #app { display: grid; grid-template-columns: 320px 1fr; height: 100vh; }
+    #side { background: var(--panel); border-right: 1px solid var(--border); overflow-y: auto; padding: 16px; }
+    #view { position: relative; }
+    canvas { display: block; }
+    h1 { font-size: 14px; margin: 0 0 4px 0; }
+    h2 { font-size: 12px; margin: 16px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .subtitle { font-size: 11px; color: var(--muted); margin: 0 0 12px; }
+    button, select { background: var(--panel-2); color: var(--fg); border: 1px solid var(--border);
+                     border-radius: 6px; padding: 6px 10px; font: inherit; cursor: pointer; }
+    button:hover { border-color: var(--accent); }
+    button[disabled] { opacity: .5; cursor: not-allowed; }
+    .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+    .row.col { flex-direction: column; align-items: stretch; }
+    label { display: flex; align-items: center; gap: 8px; font-size: 12px; user-select: none; }
+    input[type="file"] { color: var(--muted); font-size: 11px; }
+    input[type="range"] { flex: 1; }
+    .stats { background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+             padding: 8px 10px; font: 11px/1.5 ui-monospace, monospace; color: var(--muted); }
+    .stats b { color: var(--fg); font-weight: 600; }
+    #status { font-size: 11px; color: var(--muted); margin-top: 6px; min-height: 14px; }
+    #status.error { color: #ff6b6b; }
+    #overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+               background: rgba(14,15,18,0.9); pointer-events: none; transition: opacity .2s; font-size: 12px; color: var(--muted); }
+    #overlay.hidden { opacity: 0; }
+    .legend { display: flex; gap: 12px; margin-top: 6px; font-size: 11px; color: var(--muted); }
+    .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+    .doc a { color: var(--accent); text-decoration: none; }
+    .doc a:hover { text-decoration: underline; }
+    details summary { cursor: pointer; color: var(--muted); font-size: 11px; }
+    details pre { font: 10px/1.4 ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <aside id="side">
+      <h1>Constrained Triangulation 3</h1>
+      <p class="subtitle">CGAL · compiled to WebAssembly via Emscripten</p>
+
+      <h2>Input</h2>
+      <div class="row col">
+        <label>Sample mesh
+          <select id="sampleSelect" style="flex:1">
+            <optgroup label="Built-in PLCs">
+              <option value="cube">Cube (PLC, 6 quads)</option>
+              <option value="cubes">Two disjoint cubes</option>
+              <option value="tetra">Tetrahedron</option>
+              <option value="prism">Triangular prism</option>
+              <option value="lshape">L-shaped extrusion</option>
+            </optgroup>
+            <optgroup label="VoCD examples (baked from manifold3d)">
+              <option value="obj:cube_minus_sphere">Cube − sphere (main VoCD demo)</option>
+              <option value="obj:swiss_cube">Swiss cube (cube − 2 corner spheres)</option>
+              <option value="obj:sliced_slab">Sliced slab (5×45° cuts)</option>
+              <option value="obj:two_spheres">Two overlapping spheres (union)</option>
+              <option value="obj:offset_cube_diff">Offset cube subtraction</option>
+            </optgroup>
+          </select>
+        </label>
+        <button id="loadSampleBtn">Load sample</button>
+      </div>
+      <div class="row col">
+        <label style="font-size:11px;color:var(--muted)">Or upload OFF / OBJ:</label>
+        <input id="fileInput" type="file" accept=".off,.obj" />
+      </div>
+
+      <h2>Compute</h2>
+      <button id="runBtn" disabled style="width:100%">Triangulate</button>
+      <div id="status">Loading WASM module&hellip;</div>
+
+      <h2>Display</h2>
+      <div class="row"><label><input type="checkbox" id="showInput" checked /> Input PLC</label></div>
+      <div class="row"><label><input type="checkbox" id="showConstrained" checked /> Constrained facets</label></div>
+      <div class="row"><label><input type="checkbox" id="showTets" /> Tetrahedra (boundary)</label></div>
+      <div class="row"><label><input type="checkbox" id="showWire" checked /> Wireframe</label></div>
+      <div class="row col">
+        <label>Tet shrink <span id="shrinkVal" style="color:var(--fg)">0.00</span></label>
+        <input type="range" id="shrink" min="0" max="0.6" step="0.01" value="0" />
+      </div>
+      <div class="row col">
+        <label>Section plane (X)</label>
+        <input type="range" id="sectionX" min="-1" max="1" step="0.01" value="1" />
+      </div>
+      <div class="legend">
+        <span><span class="swatch" style="background:#4cc2ff"></span>Input</span>
+        <span><span class="swatch" style="background:#ff8a4c"></span>Constrained facet</span>
+        <span><span class="swatch" style="background:#7ad07a"></span>Tetrahedron</span>
+      </div>
+
+      <h2>Stats</h2>
+      <div class="stats" id="stats">No triangulation computed yet.</div>
+
+      <h2 class="doc">Algorithm</h2>
+      <p class="subtitle doc">
+        Builds a 3D Delaunay triangulation that conforms to the faces of an input
+        polygonal complex (PLC). See
+        <a href="https://doc.cgal.org/latest/Constrained_triangulation_3/index.html" target="_blank" rel="noopener">CGAL docs</a>
+        and
+        <a href="https://doc.cgal.org/latest/Constrained_triangulation_3/group__PkgConstrainedTriangulation3Ref.html" target="_blank" rel="noopener">API reference</a>.
+      </p>
+      <details><summary>About</summary>
+        <pre>Built from CGAL master (header-only) with Boost.Multiprecision (no GMP), Emscripten 3.1.74, EPICK kernel.
+The WASM exports a single function: triangulate(points, indices, offsets) -&gt; { vertices, tetrahedra, constrainedFacets, facetConstraintIds, ... }.
+
+The "VoCD examples" group contains the non-convex test shapes from the VoCD project (https://github.com/zalo/VoCD), baked to OBJ via manifold3d so they can be loaded without a CSG runtime.</pre>
+      </details>
+    </aside>
+
+    <div id="view">
+      <div id="overlay">Initialising&hellip;</div>
+    </div>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module" src="./demo.js"></script>
+</body>
+</html>
