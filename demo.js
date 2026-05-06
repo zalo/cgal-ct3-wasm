@@ -381,7 +381,10 @@ function buildTetMesh(result, shrink, sectionX) {
 }
 
 function buildWireframe(result) {
-  const verts = result.vertices;
+  // The WASM emits Float64Array; WebGL has no double-precision, so convert.
+  const verts = result.vertices instanceof Float32Array
+    ? result.vertices
+    : new Float32Array(result.vertices);
   const tets = result.tetrahedra;
   const indices = [];
   // Six edges per tet (with duplicates across shared edges; cheap to draw).
@@ -390,7 +393,7 @@ function buildWireframe(result) {
     for (const [a, b] of edges) indices.push(tets[4*t + a], tets[4*t + b]);
   }
   const geom = new THREE.BufferGeometry();
-  geom.setAttribute('position', new THREE.BufferAttribute(verts.slice ? verts : new Float32Array(verts), 3));
+  geom.setAttribute('position', new THREE.BufferAttribute(verts, 3));
   geom.setIndex(indices);
   return new THREE.LineSegments(geom, new THREE.LineBasicMaterial({ color: 0x7ad07a, transparent: true, opacity: 0.25 }));
 }
