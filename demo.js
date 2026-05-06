@@ -90,6 +90,14 @@ const SAMPLES = {
 };
 
 // ---------- Polygon soup utilities ----------
+// WebGL only takes Float32 attribute buffers. The WASM emits Float64Array, and
+// `instanceof Float32Array` can be unreliable across realms (popups/iframes),
+// so test the constructor name directly and copy when in doubt.
+function asFloat32(arr) {
+  if (arr && arr.constructor && arr.constructor.name === 'Float32Array') return arr;
+  return new Float32Array(arr);
+}
+
 // Pack {points: number[], polygons: number[][]} into typed arrays for the WASM call.
 function packSoup(soup) {
   const points = new Float64Array(soup.points);
@@ -186,16 +194,35 @@ function clearGroup(g) {
 
 function resize() {
   const w = viewEl.clientWidth, h = viewEl.clientHeight;
-  renderer.setSize(w, h, false);
+  // Skip degenerate sizes — they happen during initial layout and produce
+  // an invalid camera aspect (Infinity/NaN) that leaves the canvas in a bad
+  // state on the next render.
+  if (w <= 0 || h <= 0) return;
+  // Pass `true` so three.js sets canvas style.width/height explicitly. Without
+  // it, the canvas's intrinsic CSS size falls back to its bitmap width attr,
+  // which can blow up the grid column it lives in (replaced-element +
+  // ResizeObserver feedback loop).
+  renderer.setSize(w, h, true);
   camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(viewEl);
 resize();
 
+// Guard the RAF loop so a single bad frame cannot spam the console at 60Hz.
+// If `renderer.render` ever throws (e.g. from an unsupported buffer format),
+// log once and freeze the loop — the user can still interact with the panel.
+let renderHalted = false;
 (function loop() {
   requestAnimationFrame(loop);
-  controls.update();
-  renderer.render(scene, camera);
+  if (renderHalted) return;
+  try {
+    controls.update();
+    renderer.render(scene, camera);
+  } catch (err) {
+    renderHalted = true;
+    console.error('Render loop halted:', err);
+    setStatus('Render error (halted): ' + (err && err.message ? err.message : err), true);
+  }
 })();
 
 // ---------- Demo state ----------
@@ -382,9 +409,7 @@ function buildTetMesh(result, shrink, sectionX) {
 
 function buildWireframe(result) {
   // The WASM emits Float64Array; WebGL has no double-precision, so convert.
-  const verts = result.vertices instanceof Float32Array
-    ? result.vertices
-    : new Float32Array(result.vertices);
+  const verts = asFloat32(result.vertices);
   const tets = result.tetrahedra;
   const indices = [];
   // Six edges per tet (with duplicates across shared edges; cheap to draw).
